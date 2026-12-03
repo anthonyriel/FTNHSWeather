@@ -17,6 +17,9 @@ public interface WeatherLogRepository extends JpaRepository<WeatherLog, UUID> {
     // Fetch all logs ordered by timestamp descending for history view
     List<WeatherLog> findAllByOrderByTimestampDesc();
 
+    // Fetch only logs from a given start time (e.g. start of today) to avoid full-table scans
+    List<WeatherLog> findByTimestampGreaterThanEqualOrderByTimestampDesc(OffsetDateTime start);
+
     // Bulk delete older than cutoff to bypass single-row timeouts
     @Modifying
     @Query("DELETE FROM WeatherLog w WHERE w.timestamp < :cutoff")

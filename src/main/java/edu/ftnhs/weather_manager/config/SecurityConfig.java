@@ -29,10 +29,13 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
-            // Disable CSRF to allow custom POST forms (like login, logout, and admin actions) to process successfully
-            .csrf(csrf -> csrf.disable())
+            .csrf(csrf -> csrf
+                // Public push subscribe/unsubscribe endpoints are called via JS fetch
+                .ignoringRequestMatchers("/api/push/subscribe", "/api/push/unsubscribe")
+            )
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/", "/forecast", "/history", "/analytics", "/about", "/css/**", "/js/**", "/images/**", "/manifest.json").permitAll()
+                .requestMatchers("/api/push/broadcast").hasRole("ADMIN")
                 .requestMatchers("/login", "/logout", "/error", "/api/**").permitAll()
                 .anyRequest().permitAll()
             )

@@ -1,5 +1,6 @@
 package edu.ftnhs.weather_manager.service;
 
+import tools.jackson.databind.ObjectMapper;
 import edu.ftnhs.weather_manager.dto.OpenMeteoResponse;
 import edu.ftnhs.weather_manager.entity.LearningStatusLog;
 import edu.ftnhs.weather_manager.entity.WeatherLog;
@@ -19,6 +20,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
@@ -29,6 +31,7 @@ public class WeatherDecisionEngine {
     private final WeatherLogRepository weatherLogRepository;
     private final LearningStatusLogRepository learningStatusLogRepository;
     private final PushNotificationService pushNotificationService;
+    private final ObjectMapper objectMapper;
 
     // Feature toggle for cron jobs. Defaults to true for production (Render).
     @Value("${weather.cron.enabled:true}")
@@ -37,11 +40,13 @@ public class WeatherDecisionEngine {
     public WeatherDecisionEngine(WeatherLogRepository weatherLogRepository, 
                                  LearningStatusLogRepository learningStatusLogRepository,
                                  PushNotificationService pushNotificationService,
-                                 WeatherApiClient weatherApiClient) {
+                                 WeatherApiClient weatherApiClient,
+                                 ObjectMapper objectMapper) {
         this.weatherLogRepository = weatherLogRepository;
         this.learningStatusLogRepository = learningStatusLogRepository;
         this.pushNotificationService = pushNotificationService;
         this.weatherApiClient = weatherApiClient;
+        this.objectMapper = objectMapper;
     }
 
     @PostConstruct
@@ -245,7 +250,11 @@ public class WeatherDecisionEngine {
             try {
                 String title = "FTNHS Weather Alert: " + mode;
                 String body = String.format("Risk: %s | Rain: %.1f mm/hr. %s", risk, rainMm, reason);
-                String payload = String.format("{\"title\":\"%s\", \"body\":\"%s\", \"url\":\"/\"}", title, body);
+                String payload = objectMapper.writeValueAsString(Map.of(
+                        "title", title,
+                        "body", body,
+                        "url", "/"
+                ));
                 
                 pushNotificationService.sendNotificationToAll(payload);
                 log.info("Automated push broadcast triggered for mode: {}", mode);

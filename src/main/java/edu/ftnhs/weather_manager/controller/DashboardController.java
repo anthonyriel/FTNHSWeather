@@ -1,5 +1,7 @@
 package edu.ftnhs.weather_manager.controller;
 
+import tools.jackson.databind.ObjectMapper;
+import edu.ftnhs.weather_manager.config.AuthCookieService;
 import edu.ftnhs.weather_manager.dto.OpenMeteoResponse;
 import edu.ftnhs.weather_manager.dto.OverrideRequest;
 import edu.ftnhs.weather_manager.entity.LearningStatusLog;
@@ -13,8 +15,10 @@ import edu.ftnhs.weather_manager.repository.UserRepository;
 import edu.ftnhs.weather_manager.repository.WeatherLogRepository;
 import edu.ftnhs.weather_manager.service.PushNotificationService;
 import edu.ftnhs.weather_manager.service.WeatherDecisionEngine;
+import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -46,6 +50,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.List;
+import java.util.Map;
 import edu.ftnhs.weather_manager.entity.NotificationLog;
 
 @Controller
@@ -60,7 +65,12 @@ public class DashboardController {
     private final PushNotificationService pushNotificationService;
     private final OverrideLogRepository overrideLogRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AuthCookieService authCookieService;
+    private final ObjectMapper objectMapper;
     private final ScheduledExecutorService overrideScheduler = Executors.newSingleThreadScheduledExecutor();
+
+    @Value("${server.servlet.session.cookie.secure:true}")
+    private boolean cookieSecure;
 
     public DashboardController(WeatherLogRepository weatherLogRepository,
                                LearningStatusLogRepository learningStatusLogRepository,
@@ -70,7 +80,9 @@ public class DashboardController {
                                PushNotificationService pushNotificationService,
                                OverrideLogRepository overrideLogRepository,
                                PasswordEncoder passwordEncoder,
-                               WeatherApiClient weatherApiClient) {
+                               WeatherApiClient weatherApiClient,
+                               AuthCookieService authCookieService,
+                               ObjectMapper objectMapper) {
         this.weatherLogRepository = weatherLogRepository;
         this.learningStatusLogRepository = learningStatusLogRepository;
         this.userRepository = userRepository;
@@ -80,10 +92,17 @@ public class DashboardController {
         this.pushNotificationService = pushNotificationService;
         this.overrideLogRepository = overrideLogRepository;
         this.passwordEncoder = passwordEncoder;
+        this.authCookieService = authCookieService;
+        this.objectMapper = objectMapper;
+    }
+
+    @PreDestroy
+    public void shutdownExecutor() {
+        overrideScheduler.shutdownNow();
     }
 
     private boolean checkAdmin(String adminUser) {
-        return adminUser != null && !adminUser.trim().isEmpty();
+        return authCookieService.verifyAndExtractUsername(adminUser) != null;
     }
 
     private String decodeCookieValue(String value) {
@@ -134,8 +153,9 @@ public class DashboardController {
 
         double highestRainToday = 0.0;
         double peakWindToday = 0.0;
-        List<WeatherLog> allLogs = weatherLogRepository.findAllByOrderByTimestampDesc();
-        for (WeatherLog logItem : allLogs) {
+        OffsetDateTime startOfToday = today.atStartOfDay(phZone).toOffsetDateTime();
+        List<WeatherLog> todayLogs = weatherLogRepository.findByTimestampGreaterThanEqualOrderByTimestampDesc(startOfToday);
+        for (WeatherLog logItem : todayLogs) {
             if (logItem.getTimestamp() != null) {
                 LocalDate logDate = logItem.getTimestamp().atZoneSameInstant(phZone).toLocalDate();
                 if (logDate.equals(today)) {
@@ -229,16 +249,8 @@ public class DashboardController {
         model.addAttribute("highestRainToday", highestRainToday);
         model.addAttribute("peakWindToday", peakWindToday);
 
-        // Add recent notification broadcast history logs (null-safe sorting with explicit types)
-        List<NotificationLog> notificationLogs = notificationLogRepository.findAll().stream()
-            .sorted((NotificationLog l1, NotificationLog l2) -> {
-                if (l1.getSentAt() == null && l2.getSentAt() == null) return 0;
-                if (l1.getSentAt() == null) return 1;
-                if (l2.getSentAt() == null) return -1;
-                return l2.getSentAt().compareTo(l1.getSentAt());
-            })
-            .limit(10)
-            .collect(Collectors.toList());
+        // Add recent notification broadcast history logs
+        List<NotificationLog> notificationLogs = notificationLogRepository.findTop10ByOrderBySentAtDesc();
         model.addAttribute("notificationLogs", notificationLogs);
 
         // Reuse the forecast from the latest weather fetch without spending API quota.
@@ -288,27 +300,27 @@ public class DashboardController {
 
             if (isAdmin && passwordMatches) {
                 try {
-                    String encodedUser = URLEncoder.encode(user.getUsername(), StandardCharsets.UTF_8.toString());
+                    String signedUser = authCookieService.createSignedValue(user.getUsername());
                     String encodedName = URLEncoder.encode(user.getName() != null ? user.getName() : "Admin", StandardCharsets.UTF_8.toString());
 
-                    Cookie userCookie = new Cookie("adminUser", encodedUser);
+                    Cookie userCookie = new Cookie("adminUser", signedUser);
                     userCookie.setPath("/");
                     userCookie.setMaxAge(30 * 24 * 60 * 60);
-                    userCookie.setSecure(true);
+                    userCookie.setSecure(cookieSecure);
                     userCookie.setHttpOnly(true);
                     response.addCookie(userCookie);
 
                     Cookie nameCookie = new Cookie("adminName", encodedName);
                     nameCookie.setPath("/");
                     nameCookie.setMaxAge(30 * 24 * 60 * 60);
-                    nameCookie.setSecure(true);
+                    nameCookie.setSecure(cookieSecure);
                     nameCookie.setHttpOnly(true);
                     response.addCookie(nameCookie);
                 } catch (Exception e) {
-                    Cookie userCookie = new Cookie("adminUser", user.getUsername());
+                    Cookie userCookie = new Cookie("adminUser", authCookieService.createSignedValue(user.getUsername()));
                     userCookie.setPath("/");
                     userCookie.setMaxAge(30 * 24 * 60 * 60);
-                    userCookie.setSecure(true);
+                    userCookie.setSecure(cookieSecure);
                     userCookie.setHttpOnly(true);
                     response.addCookie(userCookie);
                 }
@@ -432,12 +444,16 @@ public class DashboardController {
         if (title == null || title.trim().isEmpty()) title = "FTNHS Weather Advisory";
         if (body == null || body.trim().isEmpty()) body = "Important update from FTNHS Administration.";
 
-        String safeTitle = title.replace("\"", "'");
-        String safeBody = body.replace("\"", "'");
-
-        String payload = String.format("{\"title\":\"%s\", \"body\":\"%s\", \"url\":\"/\"}", safeTitle, safeBody);
-        
-        pushNotificationService.sendNotificationToAll(payload);
+        try {
+            String payload = objectMapper.writeValueAsString(Map.of(
+                    "title", title,
+                    "body", body,
+                    "url", "/"
+            ));
+            pushNotificationService.sendNotificationToAll(payload);
+        } catch (Exception e) {
+            return "redirect:/?error=advisory_failed";
+        }
 
         return "redirect:/?success=advisory_sent";
     }

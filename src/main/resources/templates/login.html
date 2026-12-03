@@ -47,7 +47,7 @@
                     Invalid credentials
                 </div>
 
-                <form action="/login" method="POST">
+                <form th:action="@{/login}" method="POST">
                     <div class="mb-3">
                         <label class="form-label fw-bold small text-secondary">Username</label>
                         <input type="text" class="form-control rounded-3" name="username" placeholder="admin" required>

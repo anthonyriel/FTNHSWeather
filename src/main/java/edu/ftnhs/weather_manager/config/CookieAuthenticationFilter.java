@@ -14,8 +14,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Optional;
 
@@ -23,9 +21,11 @@ import java.util.Optional;
 public class CookieAuthenticationFilter extends OncePerRequestFilter {
 
     private final UserRepository userRepository;
+    private final AuthCookieService authCookieService;
 
-    public CookieAuthenticationFilter(UserRepository userRepository) {
+    public CookieAuthenticationFilter(UserRepository userRepository, AuthCookieService authCookieService) {
         this.userRepository = userRepository;
+        this.authCookieService = authCookieService;
     }
 
     @Override
@@ -36,7 +36,10 @@ public class CookieAuthenticationFilter extends OncePerRequestFilter {
             for (Cookie cookie : request.getCookies()) {
                 if ("adminUser".equals(cookie.getName())) {
                     try {
-                        String username = URLDecoder.decode(cookie.getValue(), StandardCharsets.UTF_8);
+                        String username = authCookieService.verifyAndExtractUsername(cookie.getValue());
+                        if (username == null) {
+                            continue;
+                        }
                         Optional<User> userOpt = userRepository.findByUsername(username);
                         
                         if (userOpt.isPresent()) {

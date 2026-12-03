@@ -1,12 +1,14 @@
 package edu.ftnhs.weather_manager.service;
 
 import edu.ftnhs.weather_manager.dto.OpenMeteoResponse;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -24,7 +26,17 @@ public class WeatherApiClient {
     private Long lastAttemptSlot;
 
     public WeatherApiClient() {
-        this(RestClient.create(), Clock.systemUTC());
+        this(createDefaultRestClient(), Clock.systemUTC());
+    }
+
+    private static RestClient createDefaultRestClient() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(10));
+        factory.setReadTimeout(Duration.ofSeconds(10));
+        return RestClient.builder()
+                .requestFactory(factory)
+                .defaultHeader("User-Agent", "FTNHSWeatherHub/1.0")
+                .build();
     }
 
     WeatherApiClient(RestClient restClient, Clock clock) {

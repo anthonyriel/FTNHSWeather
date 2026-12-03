@@ -136,7 +136,7 @@
                     </div>
                     <div th:if="${isAdminLoggedIn}">
                         <div class="small text-muted mb-2"><i class="bi bi-person-circle text-success me-1"></i> Logged in as <strong class="text-dark" th:text="${adminName}">Admin</strong></div>
-                        <form action="/logout" method="post">
+                        <form th:action="@{/logout}" method="post">
                             <button type="submit" class="btn btn-outline-danger w-100 fw-bold py-2"><i class="bi bi-box-arrow-right me-2"></i>Logout</button>
                         </form>
                     </div>
@@ -151,7 +151,7 @@
                     <p class="text-muted small mb-0">Automatic weather requests: every 10 minutes from 5:00 AM until 6:00 PM Philippine time (last scheduled request: 5:50 PM). Manual fetch is available anytime.</p>
                 </div>
                 <div>
-                    <form action="/test-weather" method="post">
+                    <form th:action="@{/test-weather}" method="post">
                     <button type="submit" class="btn btn-success fw-medium btn-sm shadow-sm">
                         <i class="bi bi-arrow-repeat me-1"></i>Trigger Weather Fetch Now
                     </button>
